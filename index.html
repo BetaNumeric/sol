@@ -1,0 +1,2387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Realistic Solar System Model</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://unpkg.com/mp4-muxer/build/mp4-muxer.js"></script>
+    <script src="https://unpkg.com/webm-muxer/build/webm-muxer.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/exporters/GLTFExporter.js"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000000; /* Set default to black */
+            color: white;
+            font-family: sans-serif;
+            user-select: none;
+        }
+        /* Custom scrollbar for settings */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+    </style>
+</head>
+<body class="w-screen h-screen flex items-center justify-center relative overflow-hidden">
+
+    <!-- The Canvas Container (Centers and resizes) -->
+    <div id="canvas-container" class="relative flex-none shadow-2xl">
+        <!-- Capture Area Guide Overlay -->
+        <div id="capture-guide-overlay" class="absolute inset-0 border-2 border-dashed border-red-500 hidden z-10 pointer-events-none shadow-[0_0_0_9999px_rgba(0,0,0,0.85)] transition-opacity"></div>
+        <!-- ThreeJS Injects Canvas Here -->
+    </div>
+    <!-- UI Overlay -->
+    <div id="ui-layer" class="absolute inset-0 p-4 flex flex-col justify-between pointer-events-none z-20">
+        
+        <div class="flex justify-between items-start w-full">
+            <!-- Info Panel -->
+            <div class="pointer-events-auto bg-black/60 backdrop-blur-md border border-gray-700 rounded-xl shadow-lg overflow-hidden transition-all duration-300 max-w-[280px]">
+                <button id="btn-toggle-info" class="w-full flex justify-between items-center p-3 hover:bg-gray-800/50 transition-colors gap-4">
+                    <h1 class="text-sm font-bold text-gray-100 tracking-wider flex items-center gap-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                        INFO
+                    </h1>
+                    <svg id="info-chevron" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="transform transition-transform"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                </button>
+                
+                <div id="info-content" class="hidden p-4 pt-2 border-t border-gray-700/50">
+                    <div class="mb-4">
+                        <h3 class="font-bold text-gray-400 mb-1 uppercase tracking-wider text-xs">Current Date (UTC)</h3>
+                        <p id="date-display" class="text-xl font-mono text-blue-400">2000-01-01</p>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-gray-400 mb-2 uppercase tracking-wider text-xs">Legend</h3>
+                        <div id="legend-container" class="grid grid-cols-2 gap-x-4 gap-y-2 text-xs text-gray-300">
+                            <!-- Injected via JS -->
+                        </div>
+                        <p class="text-gray-500 mt-3 italic text-[10px]">1 Unit = 1 Astronomical Unit (AU)</p>
+                    </div>
+
+                    <!-- Planet Details Section (Hidden by default) -->
+                    <div id="planet-details" class="hidden mt-4 pt-4 border-t border-gray-700/50">
+                        <div class="flex justify-between items-center mb-3">
+                            <h3 id="detail-name" class="font-bold text-blue-400 text-lg uppercase tracking-wider">Earth</h3>
+                            <button id="btn-reset-focus" class="text-xs bg-gray-800 hover:bg-gray-700 px-2 py-1 rounded text-gray-300 border border-gray-600 transition-colors">Unfocus</button>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 text-xs text-gray-300">
+                            <div><span class="text-gray-500 font-bold">Size:</span> <br><span id="detail-size" class="font-mono">1x Earth</span></div>
+                            <div><span class="text-gray-500 font-bold">Orbit Size:</span> <br><span id="detail-orbit" class="font-mono">1.00 AU</span></div>
+                            <div class="col-span-2"><span class="text-gray-500 font-bold">Orbit Time:</span> <br><span id="detail-time" class="font-mono">365.25 days</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Settings Toggle Button -->
+            <button id="btn-open-settings" class="bg-gray-800/80 hover:bg-gray-700 text-white p-3 rounded-full shadow-lg border border-gray-600 transition-all pointer-events-auto" title="Open Settings">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+            </button>
+        </div>
+
+    </div>
+
+    <!-- Settings Panel (Modal) -->
+    <div id="settings-panel" class="absolute top-4 right-4 w-80 max-h-[90vh] bg-gray-900/95 backdrop-blur-xl border border-gray-700 rounded-2xl shadow-2xl z-30 hidden transform transition-all flex flex-col pointer-events-auto">
+        <!-- Header -->
+        <div class="flex justify-between items-center p-4 border-b border-gray-700 shrink-0">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                Time Controls
+            </h2>
+            <button id="btn-close-settings" class="text-gray-400 hover:text-white bg-gray-800 hover:bg-gray-700 rounded-full p-1 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <!-- Body -->
+        <div class="p-5 space-y-6 overflow-y-auto">
+            
+            <!-- Time Speed Control -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Time Flow (Days per Second)</label>
+                <input type="range" id="time-speed" min="-1000" max="1000" value="1" class="w-full h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                <div class="flex justify-between text-xs text-gray-500 mt-2 font-mono">
+                    <span>Reverse (-1000)</span>
+                    <span id="speed-label" class="text-blue-400 font-bold">1 days/s</span>
+                    <span>Forward (1000)</span>
+                </div>
+                <div class="flex justify-center mt-3 gap-2 flex-wrap">
+                    <button id="btn-pause" class="bg-gray-800 hover:bg-gray-700 px-3 py-1.5 rounded text-xs border border-gray-600 transition-colors">Pause</button>
+                    <button id="btn-realtime" class="bg-gray-800 hover:bg-gray-700 px-3 py-1.5 rounded text-xs border border-gray-600 transition-colors">Real-time</button>
+                    <button id="btn-normal" class="bg-gray-800 hover:bg-gray-700 px-3 py-1.5 rounded text-xs border border-gray-600 transition-colors">Normal (1d/s)</button>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Jump to Date -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Jump to Date</label>
+                <div class="flex gap-2">
+                    <input type="date" id="date-picker" class="flex-1 bg-gray-800 border border-gray-600 text-white text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2 custom-date-input">
+                    <button id="btn-go-date" class="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-sm transition-colors">Go</button>
+                </div>
+                <button id="btn-present" class="w-full mt-3 bg-gray-800 hover:bg-gray-700 text-white border border-gray-600 py-2 rounded-lg text-sm transition-colors flex items-center justify-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    Return to Present
+                </button>
+            </div>
+            
+            <hr class="border-gray-700">
+
+            <!-- Motion & Trails -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">System Motion</label>
+                <div class="flex gap-4 text-sm text-gray-300 mb-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="motion-mode" value="static" checked class="accent-blue-500"> Static
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="motion-mode" value="vortex" class="accent-blue-500"> Moving Sun
+                    </label>
+                </div>
+
+                <div id="vortex-settings-container" class="hidden mt-2 mb-4 pt-3 border-t border-gray-700/50">
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Solar Motion Approximation</label>
+                    <div class="flex flex-col gap-2 text-sm text-gray-300 mb-3">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="vortex-preset" value="90" checked class="accent-blue-500"> Diagram (Vertical)
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="vortex-preset" value="53" class="accent-blue-500"> Local Apex (~53°, 4.2 AU/yr)
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="vortex-preset" value="60" class="accent-blue-500"> Galactic Tangent (~60°, 48.5 AU/yr)
+                        </label>
+                    </div>
+                    
+                    <label class="block text-sm font-medium text-gray-300 mb-2">Translation Speed (AU / Year)</label>
+                    <input type="number" id="vortex-speed-input" value="4.2" step="0.1" class="bg-gray-800 border border-gray-600 rounded p-2 w-full text-sm">
+                </div>
+                
+                <label class="block text-sm font-medium text-gray-300 mb-2">Trail Mode</label>
+                <div class="flex flex-col gap-2 text-sm text-gray-300">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="trail-mode" value="none" class="accent-blue-500"> None
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="trail-mode" value="streak" checked class="accent-blue-500"> Frame Streak
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="trail-mode" value="continuous" class="accent-blue-500"> Continuous Path
+                    </label>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Orbit Spacing Toggle -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Orbit Spacing</label>
+                <div class="flex flex-col gap-2 text-sm text-gray-300 sm:flex-row sm:gap-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="spacing-mode" value="realistic" checked class="accent-blue-500"> Realistic
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="spacing-mode" value="uniform" class="accent-blue-500"> Uniform Steps
+                    </label>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Planet Size Toggle -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Planet Sizes</label>
+                <div class="flex flex-col gap-2 text-sm text-gray-300">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="size-mode" value="uniform" checked class="accent-blue-500"> Uniform
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="size-mode" value="relative" class="accent-blue-500"> Relative (Exaggerated)
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="size-mode" value="true" class="accent-blue-500"> True to Orbit Scale (Realistic)
+                    </label>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Lighting Mode Toggle -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Lighting</label>
+                <div class="flex gap-4 text-sm text-gray-300">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="lighting-mode" value="realistic" checked class="accent-blue-500"> Realistic
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="lighting-mode" value="flat" class="accent-blue-500"> Flat (Circles)
+                    </label>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Background Settings -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Background</label>
+                <div class="flex flex-col gap-3 text-sm text-gray-300">
+                    <div class="flex items-center gap-4">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input type="radio" name="bg-mode" value="color" checked class="accent-blue-500"> Solid Color
+                        </label>
+                        <input type="color" id="bg-color-picker" value="#000000" class="w-8 h-8 rounded cursor-pointer bg-gray-800 border border-gray-600 p-0 border-0">
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="bg-mode" value="transparent" class="accent-blue-500"> Transparent (PNG)
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="bg-mode" value="starmap" class="accent-blue-500"> Realistic Sky (360° Milky Way)
+                    </label>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Camera Modes -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Camera Projection</label>
+                <div class="flex gap-4 text-sm text-gray-300 mb-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="camera-mode" value="perspective" checked class="accent-blue-500"> Perspective
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="camera-mode" value="orthographic" class="accent-blue-500"> Orthographic
+                    </label>
+                </div>
+
+                <label class="block text-sm font-medium text-gray-300 mb-2">Reference Frame</label>
+                <div class="flex flex-col gap-2 text-sm text-gray-300 mb-4">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="reference-frame" value="sun" checked class="accent-blue-500"> Sun-Centered
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="radio" name="reference-frame" value="fixed" class="accent-blue-500"> Fixed Origin
+                    </label>
+                </div>
+                
+                <label class="block text-sm font-medium text-gray-300 mb-2">Guides & Alignment</label>
+                <div class="flex flex-col gap-2 text-sm text-gray-300 mb-3">
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="toggle-grid-axes" class="accent-blue-500"> Show Grid & Axes (X, Y, Z)
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="toggle-motion-vectors" class="accent-blue-500"> Motion Vectors
+                    </label>
+                    <label class="flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" id="toggle-galactic-center" class="accent-blue-500"> Indicator: Galactic Center & Equator
+                    </label>
+                </div>
+                
+                <label class="block text-xs text-gray-500 mb-2">Snap Camera To:</label>
+                <div class="grid grid-cols-2 gap-2">
+                    <button id="btn-cam-top" class="bg-gray-800 hover:bg-gray-700 text-white px-2 py-1.5 rounded-lg text-xs transition-colors border border-gray-600">Top (+Y)</button>
+                    <button id="btn-cam-x" class="bg-gray-800 hover:bg-gray-700 text-white px-2 py-1.5 rounded-lg text-xs transition-colors border border-gray-600">Equinox (+X)</button>
+                    <button id="btn-cam-z" class="bg-gray-800 hover:bg-gray-700 text-white px-2 py-1.5 rounded-lg text-xs transition-colors border border-gray-600">Side (+Z)</button>
+                    <button id="btn-cam-gc" class="bg-gray-800 hover:bg-gray-700 text-white px-2 py-1.5 rounded-lg text-xs transition-colors border border-gray-600">View Gal. Center</button>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Render & Export -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">Render Video or Sequence</label>
+                <div class="space-y-3 text-sm text-gray-300">
+                    <div class="flex justify-between items-center">
+                        <span>Format</span>
+                        <select id="render-format" class="bg-gray-800 border border-gray-600 rounded p-1 text-xs">
+                            <option value="mp4">Video (MP4)</option>
+                            <option value="webm">Video (WebM)</option>
+                            <option value="zip">Frames (ZIP PNGs)</option>
+                        </select>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>Resolution</span>
+                        <select id="render-res" class="bg-gray-800 border border-gray-600 rounded p-1 text-xs">
+                            <option value="1920x1080">1080p (16:9)</option>
+                            <option value="1280x720">720p (16:9)</option>
+                            <option value="800x600">SVGA (4:3)</option>
+                            <option value="1080x1920">Vertical (9:16)</option>
+                            <option value="1080x1080">Square (1:1)</option>
+                            <option value="custom">Custom...</option>
+                        </select>
+                    </div>
+                    <div id="custom-res-inputs" class="hidden flex justify-between items-center gap-2">
+                        <input type="number" id="custom-res-w" value="1920" class="bg-gray-800 border border-gray-600 rounded p-1 w-full text-center text-xs" placeholder="Width">
+                        <span class="text-gray-500">x</span>
+                        <input type="number" id="custom-res-h" value="1080" class="bg-gray-800 border border-gray-600 rounded p-1 w-full text-center text-xs" placeholder="Height">
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>Framerate</span>
+                        <select id="render-fps" class="bg-gray-800 border border-gray-600 rounded p-1 text-xs">
+                            <option value="30">30 fps</option>
+                            <option value="60">60 fps</option>
+                        </select>
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>Start Date</span>
+                        <input type="date" id="render-start-date" class="bg-gray-800 border border-gray-600 rounded p-1 w-32 text-center text-xs">
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>End Date</span>
+                        <input type="date" id="render-end-date" class="bg-gray-800 border border-gray-600 rounded p-1 w-32 text-center text-xs">
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>Duration (sec)</span>
+                        <input type="number" id="render-duration" value="5" min="1" max="60" class="bg-gray-800 border border-gray-600 rounded p-1 w-16 text-center text-xs">
+                    </div>
+
+                    <div class="mt-2 pt-3 border-t border-gray-700/50">
+                        <div class="flex items-center gap-2">
+                            <input type="checkbox" id="toggle-capture-guide" class="accent-blue-500 cursor-pointer">
+                            <label for="toggle-capture-guide" class="cursor-pointer">Show Capture Area Guide</label>
+                        </div>
+                        <div id="preview-scale-container" class="hidden justify-between items-center mt-3">
+                            <span class="text-xs text-gray-400">Preview Scale</span>
+                            <input type="range" id="preview-scale" min="10" max="100" value="80" class="w-1/2 h-2 bg-gray-700 rounded-lg appearance-none cursor-pointer accent-blue-500">
+                        </div>
+                    </div>
+
+                    <button id="btn-start-render" class="w-full bg-green-600 hover:bg-green-700 text-white px-3 py-2 rounded-lg text-sm transition-colors font-bold mt-2 shadow-lg">Start Render</button>
+                    <div id="render-status" class="text-center text-xs text-blue-400 font-bold hidden">Rendering...</div>
+                    <div id="render-progress-bar" class="w-full bg-gray-700 rounded-full h-1.5 hidden">
+                        <div id="render-progress-fill" class="bg-blue-500 h-1.5 rounded-full transition-all duration-100" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- 3D Model Export -->
+            <div>
+                <label class="block text-sm font-medium text-gray-300 mb-2">3D Path Generation & Export</label>
+                <div class="space-y-3 text-sm text-gray-300">
+                    <div class="flex justify-between items-center">
+                        <span>Start Date</span>
+                        <input type="date" id="export-3d-start-date" class="bg-gray-800 border border-gray-600 rounded p-1 w-32 text-center text-xs">
+                    </div>
+                    <div class="flex justify-between items-center">
+                        <span>End Date</span>
+                        <input type="date" id="export-3d-end-date" class="bg-gray-800 border border-gray-600 rounded p-1 w-32 text-center text-xs">
+                    </div>
+                    <div class="flex gap-2">
+                        <button id="btn-preview-3d" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-2 py-2 rounded-lg text-xs transition-colors font-bold shadow-lg">Preview Path</button>
+                        <button id="btn-export-3d" class="flex-1 bg-purple-600 hover:bg-purple-700 text-white px-2 py-2 rounded-lg text-xs transition-colors font-bold shadow-lg">Export Path</button>
+                    </div>
+                    <button id="btn-export-current" class="w-full bg-gray-700 hover:bg-gray-600 text-white px-3 py-2 rounded-lg text-xs transition-colors shadow-lg border border-gray-500">Export Current Scene (GLB)</button>
+                </div>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Visibility Controls -->
+            <div>
+                <label class="flex items-center gap-2 cursor-pointer text-sm font-medium text-gray-300 mb-2">
+                    <input type="checkbox" id="toggle-orbits" checked class="accent-blue-500"> Show Orbits
+                </label>
+            </div>
+
+            <hr class="border-gray-700">
+
+            <!-- Instructions -->
+            <div class="text-xs text-gray-400">
+                <p><strong>Mouse Controls:</strong></p>
+                <ul class="list-disc list-inside mt-1 space-y-1">
+                    <li><strong>Drag:</strong> Rotate camera</li>
+                    <li><strong>Scroll:</strong> Zoom in / out</li>
+                    <li><strong>Click:</strong> Select planet to focus</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+        <script>
+        /**
+         * PLANETARY DATA
+         * JPL-style approximate Keplerian elements and rates, valid for broad
+         * visualization ranges. a = semi-major axis in AU, e = eccentricity,
+         * I = inclination, L = mean longitude, longPeri = longitude of perihelion,
+         * node = longitude of ascending node. Rates are per Julian century.
+         * Note: Sizes are exaggerated relative to distances so they remain visible as dots.
+         */
+        const planetsData = [
+            { name: "Mercury", a: 0.38709843, aRate: 0.00000000, e: 0.20563661, eRate: 0.00002123, I: 7.00559432, IRate: -0.00590158, L: 252.25166724, LRate: 149472.67486623, longPeri: 77.45771895, longPeriRate: 0.15940013, node: 48.33961819, nodeRate: -0.12214182, color: 0xaaaaaa, relativeRadius: 0.38, trueRadius: 0.0000163 },
+            { name: "Venus",   a: 0.72332102, aRate: -0.00000026, e: 0.00676399, eRate: -0.00005107, I: 3.39777545, IRate: 0.00043494, L: 181.97970850, LRate: 58517.81560260, longPeri: 131.76755713, longPeriRate: 0.05679648, node: 76.67261496, nodeRate: -0.27274174, color: 0xe3bb76, relativeRadius: 0.95, trueRadius: 0.0000404 },
+            { name: "Earth",   a: 1.00000018, aRate: -0.00000003, e: 0.01673163, eRate: -0.00003661, I: -0.00054346, IRate: -0.01337178, L: 100.46691572, LRate: 35999.37306329, longPeri: 102.93005885, longPeriRate: 0.31795260, node: -5.11260389, nodeRate: -0.24123856, color: 0x2b82c9, relativeRadius: 1.00, trueRadius: 0.0000426 },
+            { name: "Mars",    a: 1.52371243, aRate: 0.00000097, e: 0.09336511, eRate: 0.00009149, I: 1.85181869, IRate: -0.00724757, L: -4.56813164, LRate: 19140.29934243, longPeri: -23.91744784, longPeriRate: 0.45223625, node: 49.71320984, nodeRate: -0.26852431, color: 0xc1440e, relativeRadius: 0.53, trueRadius: 0.0000226 },
+            { name: "Jupiter", a: 5.20248019, aRate: -0.00002864, e: 0.04853590, eRate: 0.00018026, I: 1.29861416, IRate: -0.00322699, L: 34.33479152, LRate: 3034.90371757, longPeri: 14.27495244, longPeriRate: 0.18199196, node: 100.29282654, nodeRate: 0.13024619, b: -0.00012452, c: 0.06064060, s: -0.35635438, f: 38.35125000, color: 0xd39c7e, relativeRadius: 11.20, trueRadius: 0.0004673 },
+            { name: "Saturn",  a: 9.54149883, aRate: -0.00003065, e: 0.05550825, eRate: -0.00032044, I: 2.49424102, IRate: 0.00451969, L: 50.07571329, LRate: 1222.11494724, longPeri: 92.86136063, longPeriRate: 0.54179478, node: 113.63998702, nodeRate: -0.25015002, b: 0.00025899, c: -0.13434469, s: 0.87320147, f: 38.35125000, color: 0xc5ab6e, relativeRadius: 9.45, trueRadius: 0.0003892 },
+            { name: "Uranus",  a: 19.18797948, aRate: -0.00020455, e: 0.04685740, eRate: -0.00001550, I: 0.77298127, IRate: -0.00180155, L: 314.20276625, LRate: 428.49512595, longPeri: 172.43404441, longPeriRate: 0.09266985, node: 73.96250215, nodeRate: 0.05739699, b: 0.00058331, c: -0.97731848, s: 0.17689245, f: 7.67025000, color: 0x65868b, relativeRadius: 4.00, trueRadius: 0.0001695 },
+            { name: "Neptune", a: 30.06952752, aRate: 0.00006447, e: 0.00895439, eRate: 0.00000818, I: 1.77005520, IRate: 0.00022400, L: 304.22289287, LRate: 218.46515314, longPeri: 46.68158724, longPeriRate: 0.01009938, node: 131.78635853, nodeRate: -0.00606302, b: -0.00041348, c: 0.68346318, s: -0.10162547, f: 7.67025000, color: 0x2249ab, relativeRadius: 3.88, trueRadius: 0.0001646 }
+        ];
+
+        // Core App Variables
+        let scene, camera, renderer;
+        let perspCamera, orthoCamera;
+        let isOrthographic = false;
+        let planetMeshes = [];
+        let orbitLines = [];
+        let sunMesh;
+        let sunLight;
+        let sunStreakLine;
+        let sunTrailCapMesh;
+        let timeSpeed = 1; // Simulated days per real second
+        let simulatedDate = new Date(); // Start at real present
+        const J2000_EPOCH = new Date(Date.UTC(2000, 0, 1, 12, 0, 0)).getTime();
+        const J2000_JD = 2451545.0;
+        const UNIX_EPOCH_JD = 2440587.5;
+        const DEG_TO_RAD = Math.PI / 180;
+        let lastFrameTime = performance.now();
+        
+        let sizeMode = 'uniform';
+        let isUniformOrbits = false;
+        let showOrbits = true;
+        
+        let gridHelper, axesHelper, galacticCenterArrow, galacticEquator, gcDir, gnpDir;
+        let solarMotionArrow, eclipticNorthArrow, eclipticPlane;
+        let solarMotionLabel, eclipticNorthLabel, galacticCenterLabel;
+        let skydome;
+
+        // Trail & Motion Variables
+        let trailMode = 'streak'; // 'none', 'streak', 'continuous'
+        let continuousTrailStartDate = null;
+        let isVortexMode = false;
+        let vortexStartDate = null;
+        let vortexSpeedAUPerYear = 4.2;
+        let vortexDirection = new THREE.Vector3(0, 1, 0); // Default: ecliptic north in scene coordinates
+        let skipStreakNextFrame = false;
+        
+        const MAX_TRAIL_SEGMENTS = 8192; // Increased from 1024 for 8x more curve detail
+        const EARTH_BASE_RADIUS = 0.02; // Base scale for relative sizes
+        const UNIFORM_RADIUS = 0.1;     // Fixed size for all planets
+
+        // Camera Interaction Variables
+        let cameraRadius = 15;
+        let cameraTheta = Math.PI / 4; 
+        let cameraPhi = Math.PI / 3;
+        let followMovingSun = true;
+        let showMotionVectors = false;
+        let isDragging = false;
+        let hasMoved = false; // To distinguish between drag and click
+        let previousMousePosition = { x: 0, y: 0 };
+        
+        // Raycaster / Focus Variables
+        const raycaster = new THREE.Raycaster();
+        let focusedPlanet = null;
+
+        // DOM Elements
+        const canvasContainer = document.getElementById('canvas-container');
+        const dateDisplay = document.getElementById('date-display');
+        const settingsPanel = document.getElementById('settings-panel');
+        const btnOpenSettings = document.getElementById('btn-open-settings');
+        const btnCloseSettings = document.getElementById('btn-close-settings');
+        const btnToggleInfo = document.getElementById('btn-toggle-info');
+        const infoContent = document.getElementById('info-content');
+        const infoChevron = document.getElementById('info-chevron');
+        const planetDetailsPanel = document.getElementById('planet-details');
+        const detailName = document.getElementById('detail-name');
+        const detailSize = document.getElementById('detail-size');
+        const detailOrbit = document.getElementById('detail-orbit');
+        const detailTime = document.getElementById('detail-time');
+        const btnResetFocus = document.getElementById('btn-reset-focus');
+        const timeSpeedSlider = document.getElementById('time-speed');
+        const speedLabel = document.getElementById('speed-label');
+        const btnPresent = document.getElementById('btn-present');
+        const btnPause = document.getElementById('btn-pause');
+        const btnRealtime = document.getElementById('btn-realtime');
+        const btnNormal = document.getElementById('btn-normal');
+        const datePicker = document.getElementById('date-picker');
+        const btnGoDate = document.getElementById('btn-go-date');
+        const legendContainer = document.getElementById('legend-container');
+        const motionModeRadios = document.querySelectorAll('input[name="motion-mode"]');
+        const trailModeRadios = document.querySelectorAll('input[name="trail-mode"]');
+        const sizeModeRadios = document.querySelectorAll('input[name="size-mode"]');
+        const spacingModeRadios = document.querySelectorAll('input[name="spacing-mode"]');
+        const lightingModeRadios = document.querySelectorAll('input[name="lighting-mode"]');
+        const cameraModeRadios = document.querySelectorAll('input[name="camera-mode"]');
+        const referenceFrameRadios = document.querySelectorAll('input[name="reference-frame"]');
+        const btnCamTop = document.getElementById('btn-cam-top');
+        const btnCamX = document.getElementById('btn-cam-x');
+        const btnCamZ = document.getElementById('btn-cam-z');
+        const btnCamGC = document.getElementById('btn-cam-gc');
+        const toggleOrbits = document.getElementById('toggle-orbits');
+        const toggleGridAxes = document.getElementById('toggle-grid-axes');
+        const toggleMotionVectors = document.getElementById('toggle-motion-vectors');
+        const toggleGalacticCenter = document.getElementById('toggle-galactic-center');
+        const bgModeRadios = document.querySelectorAll('input[name="bg-mode"]');
+        const bgColorPicker = document.getElementById('bg-color-picker');
+
+        // Vortex Elements
+        const vortexSettingsContainer = document.getElementById('vortex-settings-container');
+        const vortexSpeedInput = document.getElementById('vortex-speed-input');
+        const vortexPresetRadios = document.querySelectorAll('input[name="vortex-preset"]');
+
+        // Render & Export Elements
+        const renderFormat = document.getElementById('render-format');
+        const renderRes = document.getElementById('render-res');
+        const customResInputs = document.getElementById('custom-res-inputs');
+        const customResW = document.getElementById('custom-res-w');
+        const customResH = document.getElementById('custom-res-h');
+        const renderStartDate = document.getElementById('render-start-date');
+        const renderEndDate = document.getElementById('render-end-date');
+        const toggleCaptureGuide = document.getElementById('toggle-capture-guide');
+        const captureGuideOverlay = document.getElementById('capture-guide-overlay');
+        const previewScaleContainer = document.getElementById('preview-scale-container');
+        const previewScaleSlider = document.getElementById('preview-scale');
+        const btnStartRender = document.getElementById('btn-start-render');
+        const renderStatus = document.getElementById('render-status');
+        const renderProgressBar = document.getElementById('render-progress-bar');
+        const renderProgressFill = document.getElementById('render-progress-fill');
+        let isRendering = false;
+
+        // 3D Export Elements
+        const export3DStartDate = document.getElementById('export-3d-start-date');
+        const export3DEndDate = document.getElementById('export-3d-end-date');
+        const btnPreview3D = document.getElementById('btn-preview-3d');
+        const btnExport3D = document.getElementById('btn-export-3d');
+        const btnExportCurrent = document.getElementById('btn-export-current');
+
+        init();
+        animate();
+
+        function init() {
+            // 1. Setup Three.js Scene
+            scene = new THREE.Scene();
+            
+            // Add a subtle starfield background
+            scene.background = new THREE.Color(0x000000);
+
+            // 2. Setup Camera
+            perspCamera = new THREE.PerspectiveCamera(60, 1, 0.000001, 1000);
+            orthoCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.000001, 1000);
+            camera = perspCamera;
+            updateCameraPosition();
+
+            // 3. Setup Renderer (alpha: true allows transparency)
+            renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true, alpha: true });
+            renderer.setClearColor(0x000000, 1);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // optimize performance
+            
+            // Attach to the container
+            canvasContainer.appendChild(renderer.domElement);
+            
+            // Apply initial sizing based on Guide logic
+            applyCaptureGuide();
+
+            // 4. Create Sun
+            const sunGeometry = new THREE.SphereGeometry(1, 32, 32);
+            const sunMaterial = new THREE.MeshBasicMaterial({ color: 0xffdd00 }); // Basic material so it glows regardless of light
+            sunMesh = new THREE.Mesh(sunGeometry, sunMaterial);
+            scene.add(sunMesh);
+
+            // Sun Trail Setup
+            const sunStreakGeo = new THREE.BufferGeometry();
+            const sunSides = 16;
+            const sunIndices = [];
+            for (let k = 0; k < sunSides; k++) {
+                const i0 = k;
+                const i1 = (k + 1) % sunSides;
+                const n0 = sunSides + k;
+                const n1 = sunSides + ((k + 1) % sunSides);
+                // CCW winding
+                sunIndices.push(i0, i1, n0);
+                sunIndices.push(i1, n1, n0);
+            }
+            sunStreakGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(2 * sunSides * 3), 3));
+            sunStreakGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(2 * sunSides * 3), 3));
+            // Upgraded to Uint32Array to support higher polygon counts
+            sunStreakGeo.setIndex(new THREE.BufferAttribute(new Uint32Array(sunIndices), 1));
+            
+            const sunStreakMat = new THREE.MeshBasicMaterial({ color: 0xffdd00 });
+            
+            sunStreakLine = new THREE.Mesh(sunStreakGeo, sunStreakMat);
+            sunStreakLine.visible = false;
+            sunStreakLine.frustumCulled = false;
+            scene.add(sunStreakLine);
+
+            const sunCapGeo = new THREE.SphereGeometry(1, 16, 16);
+            sunTrailCapMesh = new THREE.Mesh(sunCapGeo, sunStreakMat);
+            sunTrailCapMesh.visible = false;
+            scene.add(sunTrailCapMesh);
+
+            // Add Sun Light
+            sunLight = new THREE.PointLight(0xffffff, 1.5, 100);
+            scene.add(sunLight);
+            scene.add(new THREE.AmbientLight(0x222222)); // Ambient light to see dark sides slightly
+
+            // Guides & Indicators
+            gridHelper = new THREE.GridHelper(100, 100, 0x444444, 0x222222);
+            gridHelper.visible = false;
+            scene.add(gridHelper);
+
+            axesHelper = new THREE.AxesHelper(20);
+            axesHelper.visible = false;
+            scene.add(axesHelper);
+
+            // Galactic directions are defined in J2000 ecliptic lon/lat, then converted once into scene space.
+            gcDir = eclipticLonLatToSceneVector(266.84, -5.53);
+            
+            // Magenta arrow pointing to the galactic center.
+            galacticCenterArrow = new THREE.ArrowHelper(gcDir, new THREE.Vector3(0,0,0), 35, 0xff00ff, 2, 1);
+            galacticCenterArrow.visible = false;
+            scene.add(galacticCenterArrow);
+
+            // Galactic North Pole Direction (J2000 ecliptic coordinates: lat 29.81°, lon 180.03°)
+            gnpDir = eclipticLonLatToSceneVector(180.03, 29.81);
+            
+            const equatorGeo = new THREE.TorusGeometry(890, 0.5, 4, 128);
+            const equatorMat = new THREE.MeshBasicMaterial({ color: 0xff00ff, transparent: true, opacity: 0.5 });
+            galacticEquator = new THREE.Mesh(equatorGeo, equatorMat);
+            // Orient the ring so its normal faces the Galactic North Pole
+            galacticEquator.lookAt(gnpDir);
+            galacticEquator.visible = false;
+            scene.add(galacticEquator);
+
+            solarMotionArrow = new THREE.ArrowHelper(vortexDirection.clone().normalize(), new THREE.Vector3(0,0,0), 14, 0x00d4ff, 1.3, 0.75);
+            solarMotionArrow.visible = false;
+            scene.add(solarMotionArrow);
+
+            eclipticNorthArrow = new THREE.ArrowHelper(eclipticLonLatToSceneVector(0, 90), new THREE.Vector3(0,0,0), 9, 0x22c55e, 0.9, 0.5);
+            eclipticNorthArrow.visible = false;
+            scene.add(eclipticNorthArrow);
+
+            const eclipticPlaneGeo = new THREE.CircleGeometry(35, 128);
+            const eclipticPlaneMat = new THREE.MeshBasicMaterial({
+                color: 0x2b82c9,
+                transparent: true,
+                opacity: 0.08,
+                side: THREE.DoubleSide,
+                depthWrite: false
+            });
+            eclipticPlane = new THREE.Mesh(eclipticPlaneGeo, eclipticPlaneMat);
+            eclipticPlane.rotation.x = -Math.PI / 2;
+            eclipticPlane.visible = false;
+            scene.add(eclipticPlane);
+
+            solarMotionLabel = createLabelSprite('Solar motion', '#00d4ff');
+            eclipticNorthLabel = createLabelSprite('Ecliptic north', '#22c55e');
+            galacticCenterLabel = createLabelSprite('Galactic center', '#ff00ff');
+            [solarMotionLabel, eclipticNorthLabel, galacticCenterLabel].forEach(label => {
+                label.visible = false;
+                scene.add(label);
+            });
+
+            // 360 Sky Sphere (True Equirectangular NASA Milky Way Panorama)
+            const textureLoader = new THREE.TextureLoader();
+            textureLoader.setCrossOrigin('anonymous'); // Ensure CORS gets requested explicitly
+            textureLoader.load(
+                'https://cdn.eso.org/images/large/eso0932a.jpg', 
+                (texture) => {
+                    // 1. Prevent Three.js from mapping the image upside down
+                    texture.flipY = false;
+
+                    const domeGeo = new THREE.SphereGeometry(900, 64, 64);
+                    const domeMat = new THREE.MeshBasicMaterial({
+                        map: texture,
+                        side: THREE.BackSide,
+                        color: 0xdddddd, // Very slight dimming so the planets pop out
+                        depthWrite: false
+                    });
+                    skydome = new THREE.Mesh(domeGeo, domeMat);
+                    
+                    // 2. Flip the sphere horizontally (-X) to fix the inside-out mirror effect.
+                    //    Flip vertically (-Y) to swap North/South so Magellanic Clouds sit in the South!
+                    skydome.scale.set(-1, -1, 1);
+                    
+                    // 3. Absolute Mathematical Alignment Matrix
+                    // We map the physical top of the image (+Y) to the Galactic North Pole.
+                    // We map the physical center of the image (-X due to the scale flip) to the Galactic Center.
+                    const localY = gnpDir.clone().normalize();
+                    const localX = gcDir.clone().negate().normalize();
+                    const localZ = new THREE.Vector3().crossVectors(localX, localY).normalize();
+                    
+                    const alignMatrix = new THREE.Matrix4().makeBasis(localX, localY, localZ);
+                    skydome.quaternion.setFromRotationMatrix(alignMatrix);
+                    
+                    skydome.visible = false; // default off
+                    scene.add(skydome);
+                    
+                    updateBackground(); // Sync in case it loaded after a UI toggle
+                },
+                undefined,
+                (error) => {
+                    console.error("Failed to load the sky texture. Check your internet connection.", error);
+                }
+            );
+
+            // 5. Build reusable indexed ribbon geometry for solid 3D segments
+            const sides = 16;
+            const indices = [];
+            for (let j = 0; j < MAX_TRAIL_SEGMENTS; j++) {
+                for (let k = 0; k < sides; k++) {
+                    const i0 = j * sides + k;
+                    const i1 = j * sides + ((k + 1) % sides);
+                    const n0 = (j + 1) * sides + k;
+                    const n1 = (j + 1) * sides + ((k + 1) % sides);
+
+                    // CCW winding looking from the outside for correct normal generation:
+                    indices.push(i0, i1, n0);
+                    indices.push(i1, n1, n0);
+                }
+            }
+            // Upgraded to Uint32Array because 8192 segments * 16 sides exceeds the 65,535 limit of 16-bit indices
+            const indicesArray = new Uint32Array(indices); 
+
+            // 6. Create Planets, Orbit Guides, and solid 3D Ribbon Streaks with Rounded Caps
+            planetsData.forEach(pData => {
+                // Planet Mesh (Unit size, scaled later)
+                const geometry = new THREE.SphereGeometry(1, 16, 16);
+                const standardMaterial = new THREE.MeshStandardMaterial({ 
+                    color: pData.color,
+                    roughness: 0.7,
+                    metalness: 0.1
+                });
+                const basicMaterial = new THREE.MeshBasicMaterial({ color: pData.color });
+                const mesh = new THREE.Mesh(geometry, standardMaterial);
+                scene.add(mesh);
+
+                // solid 3D Ribbon Streak Mesh (cylindrical tube profile)
+                const streakGeo = new THREE.BufferGeometry();
+                const streakPositions = new Float32Array((MAX_TRAIL_SEGMENTS + 1) * sides * 3); 
+                const streakNormals = new Float32Array((MAX_TRAIL_SEGMENTS + 1) * sides * 3);   
+                streakGeo.setAttribute('position', new THREE.BufferAttribute(streakPositions, 3));
+                streakGeo.setAttribute('normal', new THREE.BufferAttribute(streakNormals, 3));
+                streakGeo.setIndex(new THREE.BufferAttribute(indicesArray, 1));
+
+                // Create independent solid materials for the streaks
+                const streakStandardMat = new THREE.MeshStandardMaterial({ 
+                    color: pData.color,
+                    roughness: 0.7,
+                    metalness: 0.1
+                });
+                const streakBasicMat = new THREE.MeshBasicMaterial({ 
+                    color: pData.color
+                });
+
+                const streakLine = new THREE.Mesh(streakGeo, streakStandardMat);
+                streakLine.visible = false;
+                streakLine.frustumCulled = false;
+                scene.add(streakLine);
+
+                // Create independent solid Tail Cap Mesh (to seal the past end of the trail seamlessly)
+                const capGeometry = new THREE.SphereGeometry(1, 16, 16);
+                const capStandardMat = new THREE.MeshStandardMaterial({
+                    color: pData.color,
+                    roughness: 0.7,
+                    metalness: 0.1
+                });
+                const capBasicMat = new THREE.MeshBasicMaterial({ color: pData.color });
+                const trailCapMesh = new THREE.Mesh(capGeometry, capStandardMat);
+                trailCapMesh.visible = false;
+                scene.add(trailCapMesh);
+
+                planetMeshes.push({ 
+                    mesh: mesh, 
+                    data: pData, 
+                    standardMaterial: standardMaterial, 
+                    basicMaterial: basicMaterial,
+                    streakStandardMaterial: streakStandardMat,
+                    streakBasicMaterial: streakBasicMat,
+                    streakLine: streakLine,
+                    trailCapMesh: trailCapMesh,
+                    capStandardMaterial: capStandardMat,
+                    capBasicMaterial: capBasicMat
+                });
+
+                // Orbit Line
+                const orbitLine = createOrbitLine(pData.color);
+                scene.add(orbitLine);
+                orbitLines.push(orbitLine);
+
+                // Add to Legend UI (Make it clickable)
+                const pIndex = planetMeshes.length - 1;
+                const legendItem = document.createElement('button');
+                legendItem.className = 'flex items-center gap-2 hover:bg-gray-700/50 p-1.5 rounded transition-colors w-full text-left';
+                legendItem.innerHTML = `
+                    <div class="w-3 h-3 rounded-full shadow shrink-0" style="background-color: #${pData.color.toString(16).padStart(6, '0')}"></div>
+                    <span class="truncate">${pData.name}</span>
+                `;
+                legendItem.onclick = () => focusPlanet(planetMeshes[pIndex]);
+                legendContainer.appendChild(legendItem);
+            });
+
+            updatePlanetSizes();
+            updateOrbitsDisplay();
+
+            // 7. Event Listeners
+            window.addEventListener('resize', applyCaptureGuide);
+            setupMouseControls();
+            setupUIListeners();
+        }
+
+        function createLabelSprite(text, color) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 512;
+            canvas.height = 128;
+            const ctx = canvas.getContext('2d');
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+            ctx.fillRect(0, 22, canvas.width, 84);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(2, 24, canvas.width - 4, 80);
+            ctx.fillStyle = color;
+            ctx.font = 'bold 42px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, canvas.width / 2, canvas.height / 2);
+
+            const texture = new THREE.CanvasTexture(canvas);
+            const material = new THREE.SpriteMaterial({
+                map: texture,
+                transparent: true,
+                depthTest: false,
+                depthWrite: false
+            });
+            const sprite = new THREE.Sprite(material);
+            sprite.scale.set(5.2, 1.3, 1);
+            return sprite;
+        }
+
+        function setMotionVectorVisibility(visible) {
+            showMotionVectors = visible;
+            if (solarMotionArrow) solarMotionArrow.visible = visible;
+            if (eclipticNorthArrow) eclipticNorthArrow.visible = visible;
+            if (eclipticPlane) eclipticPlane.visible = visible;
+            if (solarMotionLabel) solarMotionLabel.visible = visible;
+            if (eclipticNorthLabel) eclipticNorthLabel.visible = visible;
+            updateReferenceGuidesPosition();
+        }
+
+        function setGalacticGuideVisibility(visible) {
+            if (galacticCenterArrow) galacticCenterArrow.visible = visible;
+            if (galacticEquator) galacticEquator.visible = visible;
+            if (galacticCenterLabel) galacticCenterLabel.visible = visible;
+            updateReferenceGuidesPosition();
+        }
+
+        function getReferenceFrameOffset(offset = null) {
+            const currentOffset = offset || getVortexOffset(simulatedDate.getTime());
+            if (isVortexMode && !followMovingSun) return { x: 0, y: 0, z: 0 };
+            return currentOffset;
+        }
+
+        function updateReferenceFrameAnchors(offset = null) {
+            const frameOffset = getReferenceFrameOffset(offset);
+            if (gridHelper) gridHelper.position.set(frameOffset.x, frameOffset.y, frameOffset.z);
+            if (axesHelper) axesHelper.position.set(frameOffset.x, frameOffset.y, frameOffset.z);
+        }
+
+        function updateReferenceGuidesPosition(offset = null) {
+            const currentOffset = offset || getVortexOffset(simulatedDate.getTime());
+            const origin = new THREE.Vector3(currentOffset.x, currentOffset.y, currentOffset.z);
+            const motionDir = vortexDirection.clone().normalize();
+            const eclipticNorth = eclipticLonLatToSceneVector(0, 90);
+
+            if (solarMotionArrow) {
+                solarMotionArrow.position.copy(origin);
+                solarMotionArrow.setDirection(motionDir);
+            }
+            if (eclipticNorthArrow) {
+                eclipticNorthArrow.position.copy(origin);
+                eclipticNorthArrow.setDirection(eclipticNorth);
+            }
+            if (eclipticPlane) {
+                eclipticPlane.position.copy(origin);
+            }
+            if (galacticCenterArrow) {
+                galacticCenterArrow.position.copy(origin);
+                galacticCenterArrow.setDirection(gcDir);
+            }
+
+            if (solarMotionLabel) {
+                solarMotionLabel.position.copy(origin).add(motionDir.clone().multiplyScalar(16));
+            }
+            if (eclipticNorthLabel) {
+                eclipticNorthLabel.position.copy(origin).add(eclipticNorth.multiplyScalar(10.5));
+            }
+            if (galacticCenterLabel) {
+                galacticCenterLabel.position.copy(origin).add(gcDir.clone().multiplyScalar(37));
+            }
+        }
+
+        function createCircularOrbitGeometry(radius) {
+            const points = [];
+            const segments = 128;
+            for (let i = 0; i <= segments; i++) {
+                const theta = (i / segments) * Math.PI * 2;
+                points.push(eclipticToSceneVector({
+                    x: radius * Math.cos(theta),
+                    y: radius * Math.sin(theta),
+                    z: 0
+                }));
+            }
+            return new THREE.BufferGeometry().setFromPoints(points);
+        }
+
+        function createKeplerOrbitGeometry(pData, date) {
+            const points = [];
+            const segments = 256;
+            const T = getCenturiesSinceJ2000(date);
+            for (let i = 0; i <= segments; i++) {
+                const E = (i / segments) * Math.PI * 2;
+                const pos = calculateKeplerPositionFromEccentricAnomaly(pData, T, E);
+                points.push(new THREE.Vector3(pos.x, pos.y, pos.z));
+            }
+            return new THREE.BufferGeometry().setFromPoints(points);
+        }
+
+        function createOrbitLine(colorHex) {
+            const material = new THREE.LineBasicMaterial({ 
+                color: colorHex, 
+                transparent: true, 
+                opacity: 0.25 
+            });
+            return new THREE.Line(createCircularOrbitGeometry(1), material);
+        }
+
+        // Sets visibility of orbits and applies uniform step metrics if configured
+        function updateOrbitsDisplay() {
+            planetMeshes.forEach((p, i) => {
+                const distance = isUniformOrbits ? (i + 1) * 1.5 : p.data.a;
+                if (orbitLines[i]) {
+                    const nextGeometry = isUniformOrbits
+                        ? createCircularOrbitGeometry(distance)
+                        : createKeplerOrbitGeometry(p.data, simulatedDate);
+                    orbitLines[i].geometry.dispose();
+                    orbitLines[i].geometry = nextGeometry;
+                    orbitLines[i].scale.set(1, 1, 1);
+                    orbitLines[i].visible = showOrbits;
+                }
+            });
+        }
+
+        function updatePlanetSizes() {
+            planetMeshes.forEach(p => {
+                let scale = UNIFORM_RADIUS;
+                if (sizeMode === 'relative') scale = p.data.relativeRadius * EARTH_BASE_RADIUS;
+                else if (sizeMode === 'true') scale = p.data.trueRadius;
+                
+                p.mesh.scale.set(scale, scale, scale);
+                p.trailCapMesh.scale.set(scale, scale, scale);
+            });
+
+            if (sunMesh) {
+                let sunScale = 0.15;
+                if (sizeMode === 'true') {
+                    sunScale = 0.004654;
+                } else if (sizeMode === 'uniform') {
+                    sunScale = UNIFORM_RADIUS;
+                }
+                sunMesh.scale.set(sunScale, sunScale, sunScale);
+                if (typeof sunTrailCapMesh !== 'undefined') {
+                    sunTrailCapMesh.scale.set(sunScale, sunScale, sunScale);
+                }
+            }
+        }
+
+        function updateLightingMode() {
+            const isFlat = document.querySelector('input[name="lighting-mode"]:checked').value === 'flat';
+            planetMeshes.forEach(p => {
+                p.mesh.material = isFlat ? p.basicMaterial : p.standardMaterial;
+                p.streakLine.material = isFlat ? p.streakBasicMaterial : p.streakStandardMaterial;
+                p.trailCapMesh.material = isFlat ? p.capBasicMaterial : p.capStandardMaterial;
+            });
+        }
+
+        function updateBackground() {
+            const bgMode = document.querySelector('input[name="bg-mode"]:checked').value;
+            if (bgMode === 'transparent') {
+                scene.background = null;
+                renderer.setClearColor(0x000000, 0);
+                if (skydome) skydome.visible = false;
+            } else if (bgMode === 'starmap') {
+                scene.background = null;
+                renderer.setClearColor(0x000000, 1);
+                if (skydome) skydome.visible = true;
+            } else { // color
+                scene.background = new THREE.Color(bgColorPicker.value);
+                renderer.setClearColor(bgColorPicker.value, 1);
+                if (skydome) skydome.visible = false;
+            }
+        }
+
+        // --- MATH / SIMULATION ---
+
+        /**
+         * Coordinate convention:
+         * Physical calculations use right-handed heliocentric ecliptic J2000 coordinates:
+         *   +X = J2000 vernal equinox, +Y = ecliptic longitude 90°, +Z = ecliptic north.
+         * Three.js rendering uses Y-up scene coordinates:
+         *   scene.x = ecliptic.x, scene.y = ecliptic.z, scene.z = -ecliptic.y.
+         * The minus sign preserves handedness instead of mirroring the sky.
+         */
+        function eclipticToSceneVector(ecliptic) {
+            return new THREE.Vector3(ecliptic.x, ecliptic.z, -ecliptic.y);
+        }
+
+        function eclipticLonLatToSceneVector(longitudeDeg, latitudeDeg, radius = 1) {
+            const lon = longitudeDeg * DEG_TO_RAD;
+            const lat = latitudeDeg * DEG_TO_RAD;
+            return eclipticToSceneVector({
+                x: radius * Math.cos(lat) * Math.cos(lon),
+                y: radius * Math.cos(lat) * Math.sin(lon),
+                z: radius * Math.sin(lat)
+            }).normalize();
+        }
+
+        function normalizeDegrees(degrees) {
+            return ((degrees % 360) + 360) % 360;
+        }
+
+        function parseDateInputValue(value) {
+            if (!value) return null;
+            const parts = value.split('-').map(Number);
+            if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+            return new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+        }
+
+        function addUtcYears(date, years) {
+            const next = new Date(date.getTime());
+            next.setUTCFullYear(next.getUTCFullYear() + years);
+            return next;
+        }
+
+        function getJulianDay(dateOrMs) {
+            const ms = dateOrMs instanceof Date ? dateOrMs.getTime() : dateOrMs;
+            return (ms / 86400000) + UNIX_EPOCH_JD;
+        }
+
+        function getCenturiesSinceJ2000(dateOrMs) {
+            return (getJulianDay(dateOrMs) - J2000_JD) / 36525;
+        }
+
+        function getOrbitalElements(pData, dateOrMs) {
+            const T = getCenturiesSinceJ2000(dateOrMs);
+            return {
+                T,
+                a: pData.a + pData.aRate * T,
+                e: pData.e + pData.eRate * T,
+                I: (pData.I + pData.IRate * T) * DEG_TO_RAD,
+                L: pData.L + pData.LRate * T,
+                longPeri: pData.longPeri + pData.longPeriRate * T,
+                node: (pData.node + pData.nodeRate * T) * DEG_TO_RAD
+            };
+        }
+
+        function getMeanAnomalyDegrees(pData, T) {
+            return normalizeDegrees(
+                pData.L + pData.LRate * T -
+                (pData.longPeri + pData.longPeriRate * T) +
+                (pData.b || 0) * T * T +
+                (pData.c || 0) * Math.cos((pData.f || 0) * T * DEG_TO_RAD) +
+                (pData.s || 0) * Math.sin((pData.f || 0) * T * DEG_TO_RAD)
+            );
+        }
+
+        function solveKeplerEquation(meanAnomalyRad, eccentricity) {
+            let E = meanAnomalyRad;
+            for (let i = 0; i < 8; i++) {
+                const delta = (meanAnomalyRad - (E - eccentricity * Math.sin(E))) /
+                    (1 - eccentricity * Math.cos(E));
+                E += delta;
+                if (Math.abs(delta) < 1e-10) break;
+            }
+            return E;
+        }
+
+        function rotateOrbitalPlaneToEcliptic(xPrime, yPrime, elements) {
+            const omega = elements.longPeri * DEG_TO_RAD - elements.node;
+            const cosOmega = Math.cos(elements.node);
+            const sinOmega = Math.sin(elements.node);
+            const cosI = Math.cos(elements.I);
+            const sinI = Math.sin(elements.I);
+            const cosW = Math.cos(omega);
+            const sinW = Math.sin(omega);
+
+            const xEcl = (cosW * cosOmega - sinW * sinOmega * cosI) * xPrime +
+                (-sinW * cosOmega - cosW * sinOmega * cosI) * yPrime;
+            const yEcl = (cosW * sinOmega + sinW * cosOmega * cosI) * xPrime +
+                (-sinW * sinOmega + cosW * cosOmega * cosI) * yPrime;
+            const zEcl = (sinW * sinI) * xPrime + (cosW * sinI) * yPrime;
+
+            return eclipticToSceneVector({ x: xEcl, y: yEcl, z: zEcl });
+        }
+
+        function calculateKeplerPositionFromEccentricAnomaly(pData, T, eccentricAnomalyRad) {
+            const elements = getOrbitalElements(pData, J2000_EPOCH + T * 36525 * 86400000);
+            const xPrime = elements.a * (Math.cos(eccentricAnomalyRad) - elements.e);
+            const yPrime = elements.a * Math.sqrt(1 - elements.e * elements.e) * Math.sin(eccentricAnomalyRad);
+            return rotateOrbitalPlaneToEcliptic(xPrime, yPrime, elements);
+        }
+
+        function calculateKeplerPosition(pData, dateOrMs) {
+            const elements = getOrbitalElements(pData, dateOrMs);
+            const M = getMeanAnomalyDegrees(pData, elements.T) * DEG_TO_RAD;
+            const E = solveKeplerEquation(M, elements.e);
+            const xPrime = elements.a * (Math.cos(E) - elements.e);
+            const yPrime = elements.a * Math.sqrt(1 - elements.e * elements.e) * Math.sin(E);
+            return rotateOrbitalPlaneToEcliptic(xPrime, yPrime, elements);
+        }
+
+        function calculateCircularPosition(pData, dateOrMs, radius) {
+            const T = getCenturiesSinceJ2000(dateOrMs);
+            const angle = normalizeDegrees(pData.L + pData.LRate * T) * DEG_TO_RAD;
+            return eclipticToSceneVector({
+                x: radius * Math.cos(angle),
+                y: radius * Math.sin(angle),
+                z: 0
+            });
+        }
+
+        function getPlanetLocalPosition(pData, planetIndex, dateOrMs) {
+            const distance = (planetIndex + 1) * 1.5;
+            return isUniformOrbits
+                ? calculateCircularPosition(pData, dateOrMs, distance)
+                : calculateKeplerPosition(pData, dateOrMs);
+        }
+
+        function getPlanetWorldPosition(pData, planetIndex, dateMs) {
+            const local = getPlanetLocalPosition(pData, planetIndex, dateMs);
+            const offset = getVortexOffset(dateMs);
+            return {
+                x: offset.x + local.x,
+                y: offset.y + local.y,
+                z: offset.z + local.z,
+                offset
+            };
+        }
+
+        function getOrbitalPeriodDays(pData) {
+            return 365.2568983 * Math.pow(pData.a, 1.5);
+        }
+
+        function getVortexOffset(dateMs) {
+            if (!isVortexMode || !vortexStartDate) return {x: 0, y: 0, z: 0};
+            const days = (dateMs - vortexStartDate) / 86400000;
+            const dist = days * (vortexSpeedAUPerYear / 365.25);
+            return {
+                x: vortexDirection.x * dist,
+                y: vortexDirection.y * dist,
+                z: vortexDirection.z * dist
+            };
+        }
+
+        function updatePlanets(prevDate, currDate, skipStreak = false) {
+            const currMs = currDate.getTime();
+            const currentOffset = getVortexOffset(currMs);
+
+            // Update Sun and Sun-attached guides
+            sunMesh.position.set(currentOffset.x, currentOffset.y, currentOffset.z);
+            if (sunLight) sunLight.position.set(currentOffset.x, currentOffset.y, currentOffset.z);
+            updateReferenceFrameAnchors(currentOffset);
+            updateReferenceGuidesPosition(currentOffset);
+
+            // Determine trail start boundary based on mode
+            let trailStartMs = prevDate.getTime();
+            if (trailMode === 'continuous' && continuousTrailStartDate) {
+                trailStartMs = continuousTrailStartDate;
+            }
+
+            // Update Sun Trail
+            const startOffset = getVortexOffset(trailStartMs);
+            const deltaDistSq = Math.pow(currentOffset.x - startOffset.x, 2) + 
+                                Math.pow(currentOffset.y - startOffset.y, 2) + 
+                                Math.pow(currentOffset.z - startOffset.z, 2);
+
+            if (isVortexMode && trailMode !== 'none' && !skipStreak && deltaDistSq > 0.000001) {
+                sunStreakLine.visible = true;
+                sunTrailCapMesh.visible = true;
+                sunTrailCapMesh.position.set(startOffset.x, startOffset.y, startOffset.z);
+
+                const r = sunMesh.scale.x;
+                const positions = sunStreakLine.geometry.attributes.position.array;
+                const normals = sunStreakLine.geometry.attributes.normal.array;
+                const sides = 16;
+                
+                // Build an orthonormal basis for the cylinder extrusion
+                const T = vortexDirection.clone().normalize();
+                let N = new THREE.Vector3(0, 1, 0);
+                if (Math.abs(T.y) > 0.99) N.set(1, 0, 0);
+                N.cross(T).normalize();
+                const B = new THREE.Vector3().crossVectors(T, N);
+
+                for (let k = 0; k < sides; k++) {
+                    const phi = (k / sides) * Math.PI * 2;
+                    const cosPhi = Math.cos(phi);
+                    const sinPhi = Math.sin(phi);
+                    
+                    const nx = N.x * cosPhi + B.x * sinPhi;
+                    const ny = N.y * cosPhi + B.y * sinPhi;
+                    const nz = N.z * cosPhi + B.z * sinPhi;
+
+                    // Bottom slice
+                    let idx = k * 3;
+                    positions[idx + 0] = startOffset.x + r * nx;
+                    positions[idx + 1] = startOffset.y + r * ny;
+                    positions[idx + 2] = startOffset.z + r * nz;
+                    normals[idx + 0] = nx; normals[idx + 1] = ny; normals[idx + 2] = nz;
+
+                    // Top slice
+                    idx = (sides + k) * 3;
+                    positions[idx + 0] = currentOffset.x + r * nx;
+                    positions[idx + 1] = currentOffset.y + r * ny;
+                    positions[idx + 2] = currentOffset.z + r * nz;
+                    normals[idx + 0] = nx; normals[idx + 1] = ny; normals[idx + 2] = nz;
+                }
+                sunStreakLine.geometry.attributes.position.needsUpdate = true;
+                sunStreakLine.geometry.attributes.normal.needsUpdate = true;
+            } else {
+                if (sunStreakLine) sunStreakLine.visible = false;
+                if (sunTrailCapMesh) sunTrailCapMesh.visible = false;
+            }
+
+            planetMeshes.forEach((p, i) => {
+                const localPos = getPlanetLocalPosition(p.data, i, currMs);
+
+                // Current placement
+                p.mesh.position.x = currentOffset.x + localPos.x;
+                p.mesh.position.y = currentOffset.y + localPos.y;
+                p.mesh.position.z = currentOffset.z + localPos.z;
+                p.mesh.rotation.y += 0.01; 
+
+                // Move orbits with the sun
+                if (orbitLines[i]) orbitLines[i].position.set(currentOffset.x, currentOffset.y, currentOffset.z);
+
+                // Generate Solid 3D Streak Arc
+                if (trailMode !== 'none' && !skipStreak) {
+                    p.streakLine.visible = true;
+                    p.trailCapMesh.visible = true;
+
+                    // Calculate time span
+                    let daysSpan = (currMs - trailStartMs) / 86400000;
+                    if (daysSpan === 0) daysSpan = 0.001; // Avoid divide by zero
+                    
+                    const totalAngleDeg = Math.abs(daysSpan * (p.data.LRate / 36525));
+
+                    // Dynamically set resolution of arc (capped to MAX_TRAIL_SEGMENTS)
+                    let segments = Math.min(MAX_TRAIL_SEGMENTS, Math.max(2, Math.ceil(totalAngleDeg / 2))); 
+                    
+                    const positions = p.streakLine.geometry.attributes.position.array;
+                    const normals = p.streakLine.geometry.attributes.normal.array;
+                    
+                    // Match streak radius precisely to planet scale
+                    const r = p.mesh.scale.x; 
+                    const sides = 16;
+
+                    // Place the rounded start cap perfectly at the past position of this frame's interval
+                    const startWorld = getPlanetWorldPosition(p.data, i, trailStartMs);
+                    p.trailCapMesh.position.x = startWorld.x;
+                    p.trailCapMesh.position.y = startWorld.y;
+                    p.trailCapMesh.position.z = startWorld.z;
+                    p.trailCapMesh.rotation.y += 0.01;
+
+                    for (let j = 0; j <= segments; j++) {
+                        const fraction = j / segments;
+                        const t_ms = trailStartMs + fraction * (currMs - trailStartMs);
+                        const prevSampleMs = trailStartMs + Math.max(0, j - 1) / segments * (currMs - trailStartMs);
+                        const nextSampleMs = trailStartMs + Math.min(segments, j + 1) / segments * (currMs - trailStartMs);
+                        const sample = getPlanetWorldPosition(p.data, i, t_ms);
+                        const prevSample = getPlanetWorldPosition(p.data, i, prevSampleMs);
+                        const nextSample = getPlanetWorldPosition(p.data, i, nextSampleMs);
+
+                        // Tangent vector from neighboring path samples, so trails match circular and Kepler modes.
+                        const Tx_raw = nextSample.x - prevSample.x;
+                        const Ty_raw = nextSample.y - prevSample.y;
+                        const Tz_raw = nextSample.z - prevSample.z;
+                        const len = Math.sqrt(Tx_raw*Tx_raw + Ty_raw*Ty_raw + Tz_raw*Tz_raw);
+                        const Tx = len > 0.000001 ? Tx_raw / len : 1;
+                        const Ty = len > 0.000001 ? Ty_raw / len : 0;
+                        const Tz = len > 0.000001 ? Tz_raw / len : 0;
+
+                        // Outward vector from the moving Sun to the planet.
+                        let Ux = sample.x - sample.offset.x;
+                        let Uy = sample.y - sample.offset.y;
+                        let Uz = sample.z - sample.offset.z;
+                        const uLen = Math.sqrt(Ux*Ux + Uy*Uy + Uz*Uz);
+                        if (uLen > 0.000001) {
+                            Ux /= uLen; Uy /= uLen; Uz /= uLen;
+                        } else {
+                            Ux = 0; Uy = 1; Uz = 0;
+                        }
+
+                        // Normal vector N (Orthogonalize U against Tangent)
+                        const UdotT = Ux * Tx + Uy * Ty + Uz * Tz;
+                        let Nx = Ux - UdotT * Tx;
+                        let Ny = Uy - UdotT * Ty;
+                        let Nz = Uz - UdotT * Tz;
+
+                        const nLen = Math.sqrt(Nx*Nx + Ny*Ny + Nz*Nz);
+                        if (nLen > 0.000001) {
+                            Nx /= nLen; Ny /= nLen; Nz /= nLen;
+                        } else {
+                            Nx = 0; Ny = 1; Nz = 0;
+                        }
+
+                        // Binormal vector (T x N)
+                        const Bx = Ty * Nz - Tz * Ny;
+                        const By = Tz * Nx - Tx * Nz;
+                        const Bz = Tx * Ny - Ty * Nx;
+                        
+                        const baseIdx = j * sides * 3;
+
+                        for (let k = 0; k < sides; k++) {
+                            const phi = (k / sides) * Math.PI * 2;
+                            const cosPhi = Math.cos(phi);
+                            const sinPhi = Math.sin(phi);
+                            
+                            // Surface normal at this point on the cylindrical cross-section
+                            const normX = Nx * cosPhi + Bx * sinPhi;
+                            const normY = Ny * cosPhi + By * sinPhi;
+                            const normZ = Nz * cosPhi + Bz * sinPhi;
+
+                            const baseVertexIdx = baseIdx + k * 3;
+
+                            positions[baseVertexIdx + 0] = sample.x + r * normX;
+                            positions[baseVertexIdx + 1] = sample.y + r * normY;
+                            positions[baseVertexIdx + 2] = sample.z + r * normZ;
+
+                            // Accurate outward pointing normals for lighting calculations
+                            normals[baseVertexIdx + 0] = normX;
+                            normals[baseVertexIdx + 1] = normY;
+                            normals[baseVertexIdx + 2] = normZ;
+                        }
+                    }
+                    p.streakLine.geometry.setDrawRange(0, segments * sides * 6); // 6 indices (2 triangles) per quad segment
+                    p.streakLine.geometry.attributes.position.needsUpdate = true;
+                    p.streakLine.geometry.attributes.normal.needsUpdate = true;
+                } else {
+                    p.streakLine.visible = false;
+                    p.trailCapMesh.visible = false;
+                }
+            });
+        }
+
+        function formatDate(date) {
+            const yyyy = date.getUTCFullYear();
+            const mm = String(date.getUTCMonth() + 1).padStart(2, '0');
+            const dd = String(date.getUTCDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        // --- RENDER LOOP ---
+
+        function animate() {
+            if (isRendering) return; // Halt standard RAF during rendering exports to prevent collisions
+            requestAnimationFrame(animate);
+
+            // Time step calculation
+            const now = performance.now();
+            const dtSeconds = (now - lastFrameTime) / 1000.0;
+            lastFrameTime = now;
+
+            let prevSimulatedDate = new Date(simulatedDate.getTime());
+
+            // Advance the simulated date
+            if (timeSpeed !== 0) {
+                const msToAdvance = dtSeconds * timeSpeed * 86400000;
+                simulatedDate = new Date(simulatedDate.getTime() + msToAdvance);
+            }
+
+            updatePlanets(prevSimulatedDate, simulatedDate, skipStreakNextFrame);
+            skipStreakNextFrame = false;
+            
+            // Constantly update camera if locked onto a moving planet
+            if (focusedPlanet) {
+                updateCameraPosition();
+            } else if (isVortexMode && followMovingSun) {
+                // Keep the camera tracking the moving Sun when that reference frame is selected.
+                updateCameraPosition();
+            }
+
+            // Always keep the skydome and sky guides centered perfectly on the camera so we never fly out of it
+            if (skydome && skydome.visible) {
+                skydome.position.copy(camera.position);
+            }
+            if (galacticEquator && galacticEquator.visible) {
+                galacticEquator.position.copy(camera.position);
+            }
+            
+            // Update UI Date
+            dateDisplay.innerText = formatDate(simulatedDate);
+
+            renderer.render(scene, camera);
+        }
+
+        // --- INTERACTION CONTROLS ---
+
+        function updateCameraPosition() {
+            let focusPos = new THREE.Vector3();
+            if (sunMesh && (!isVortexMode || followMovingSun)) focusPos.copy(sunMesh.position);
+            
+            if (focusedPlanet) {
+                focusPos.copy(focusedPlanet.mesh.position);
+            }
+
+            const px = focusPos.x + cameraRadius * Math.sin(cameraPhi) * Math.sin(cameraTheta);
+            const py = focusPos.y + cameraRadius * Math.cos(cameraPhi);
+            const pz = focusPos.z + cameraRadius * Math.sin(cameraPhi) * Math.cos(cameraTheta);
+
+            // Update Perspective Camera
+            perspCamera.position.set(px, py, pz);
+            perspCamera.lookAt(focusPos);
+
+            // Update Orthographic Camera
+            orthoCamera.position.set(px, py, pz);
+            orthoCamera.lookAt(focusPos);
+
+            // Ensure the camera matches exact target resolution bounds when generating videos
+            let aspect;
+            if (isRendering) {
+                const target = getTargetResolution();
+                aspect = target.w / target.h;
+            } else {
+                const width = canvasContainer.clientWidth || window.innerWidth;
+                const height = canvasContainer.clientHeight || window.innerHeight;
+                aspect = width / height;
+            }
+            
+            const fovFactor = Math.tan((Math.PI / 180) * 30); // 30 is half of 60deg fov
+            const viewSize = cameraRadius * fovFactor;
+
+            orthoCamera.left = -viewSize * aspect;
+            orthoCamera.right = viewSize * aspect;
+            orthoCamera.top = viewSize;
+            orthoCamera.bottom = -viewSize;
+            orthoCamera.updateProjectionMatrix();
+        }
+
+        function focusPlanet(p) {
+            focusedPlanet = p;
+            updateCameraPosition();
+            
+            // Update UI fields
+            detailName.innerText = p.data.name;
+            detailSize.innerText = `${p.data.relativeRadius.toFixed(2)}x Earth`;
+            detailOrbit.innerText = `${p.data.a.toFixed(3)} AU`;
+            
+            const days = getOrbitalPeriodDays(p.data);
+            if (days > 365) {
+                detailTime.innerText = `${days.toFixed(1)} days\n(${(days/365.25).toFixed(2)} yrs)`;
+            } else {
+                detailTime.innerText = `${days.toFixed(1)} days`;
+            }
+            
+            planetDetailsPanel.classList.remove('hidden');
+            
+            // Auto-open info panel if hidden
+            if (infoContent.classList.contains('hidden')) {
+                btnToggleInfo.click();
+            }
+        }
+
+        function clearFocus() {
+            focusedPlanet = null;
+            planetDetailsPanel.classList.add('hidden');
+            updateCameraPosition();
+        }
+
+        // Helper to convert client coordinates to dynamic canvas coordinates
+        function getNormalizedMouse(clientX, clientY) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            return {
+                x: ((clientX - rect.left) / rect.width) * 2 - 1,
+                y: -((clientY - rect.top) / rect.height) * 2 + 1
+            };
+        }
+
+        function handleCanvasClick(clientX, clientY) {
+            const norm = getNormalizedMouse(clientX, clientY);
+            const mouse = new THREE.Vector2(norm.x, norm.y);
+            
+            raycaster.setFromCamera(mouse, camera);
+            
+            // 1. Precise Raycast (Works well for larger meshes / sun)
+            const targets = planetMeshes.map(p => p.mesh);
+            if (sunMesh) targets.push(sunMesh);
+            
+            const intersects = raycaster.intersectObjects(targets);
+            if (intersects.length > 0) {
+                const clicked = intersects[0].object;
+                if (clicked === sunMesh) { 
+                    clearFocus(); 
+                    return; 
+                }
+                const p = planetMeshes.find(p => p.mesh === clicked);
+                if (p) { 
+                    focusPlanet(p); 
+                    return; 
+                }
+            }
+            
+            // 2. Screen Space Fallback (Crucial for clicking tiny distant dots)
+            let closestPlanet = null;
+            let minDistance = 0.05; // 5% of screen height threshold
+            
+            planetMeshes.forEach(p => {
+                const pos = p.mesh.position.clone();
+                pos.project(camera); // Convert to Normalized Device Coordinates (-1 to 1)
+                
+                // Ensure planet is in front of camera
+                if (pos.z < 1.0) {
+                    const dist = Math.sqrt(Math.pow(pos.x - mouse.x, 2) + Math.pow(pos.y - mouse.y, 2));
+                    if (dist < minDistance) {
+                        minDistance = dist;
+                        closestPlanet = p;
+                    }
+                }
+            });
+            
+            if (closestPlanet) {
+                focusPlanet(closestPlanet);
+            } else {
+                clearFocus(); // Clicked empty space
+            }
+        }
+
+        function setupMouseControls() {
+            // Attach listeners to window so dragging doesn't break if mouse leaves the exact canvas box
+            window.addEventListener('mousedown', (e) => {
+                if(e.target.tagName !== 'CANVAS' && e.target.id !== 'capture-guide-overlay') return;
+                isDragging = true;
+                hasMoved = false;
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+                canvasContainer.style.cursor = 'grabbing';
+            });
+
+            window.addEventListener('mouseup', (e) => {
+                if(!isDragging) return;
+                isDragging = false;
+                canvasContainer.style.cursor = 'default';
+                if (!hasMoved) {
+                    handleCanvasClick(e.clientX, e.clientY);
+                }
+            });
+
+            window.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    const deltaX = e.clientX - previousMousePosition.x;
+                    const deltaY = e.clientY - previousMousePosition.y;
+
+                    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) hasMoved = true;
+
+                    // Adjust sensitivity
+                    cameraTheta -= deltaX * 0.005;
+                    cameraPhi -= deltaY * 0.005;
+
+                    // Restrict vertical rotation to avoid flipping
+                    cameraPhi = Math.max(0.01, Math.min(Math.PI - 0.01, cameraPhi));
+
+                    updateCameraPosition();
+                    previousMousePosition = { x: e.clientX, y: e.clientY };
+                }
+            });
+
+            // Keep scroll zoom mostly attached to canvas container
+            canvasContainer.addEventListener('wheel', (e) => {
+                const zoomSpeed = 0.05 * cameraRadius; 
+                cameraRadius += e.deltaY * 0.01 * zoomSpeed;
+                cameraRadius = Math.max(0.0001, Math.min(80, cameraRadius)); 
+                updateCameraPosition();
+            }, { passive: true });
+            
+            // Touch support for mobile rotation
+            window.addEventListener('touchstart', (e) => {
+                if(e.target.tagName !== 'CANVAS' && e.target.id !== 'capture-guide-overlay') return;
+                if(e.touches.length === 1) {
+                    isDragging = true;
+                    hasMoved = false;
+                    previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+            });
+            window.addEventListener('touchend', (e) => { 
+                if(!isDragging) return;
+                isDragging = false; 
+                if (!hasMoved) {
+                    handleCanvasClick(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
+                }
+            });
+            window.addEventListener('touchmove', (e) => {
+                if (isDragging && e.touches.length === 1) {
+                    const deltaX = e.touches[0].clientX - previousMousePosition.x;
+                    const deltaY = e.touches[0].clientY - previousMousePosition.y;
+
+                    if (Math.abs(deltaX) > 2 || Math.abs(deltaY) > 2) hasMoved = true;
+
+                    cameraTheta -= deltaX * 0.008;
+                    cameraPhi -= deltaY * 0.008;
+                    cameraPhi = Math.max(0.01, Math.min(Math.PI - 0.01, cameraPhi));
+
+                    updateCameraPosition();
+                    previousMousePosition = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+                }
+            });
+        }
+
+        // Helper to resize the active three.js canvas and cameras
+        function resizeCanvas(width, height) {
+            const aspect = width / height;
+            perspCamera.aspect = aspect;
+            perspCamera.updateProjectionMatrix();
+
+            const fovFactor = Math.tan((Math.PI / 180) * 30);
+            const viewSize = cameraRadius * fovFactor;
+            orthoCamera.left = -viewSize * aspect;
+            orthoCamera.right = viewSize * aspect;
+            orthoCamera.top = viewSize;
+            orthoCamera.bottom = -viewSize;
+            orthoCamera.updateProjectionMatrix();
+
+            renderer.setSize(width, height);
+        }
+
+        // Helper to calculate target export resolution
+        function getTargetResolution() {
+            if (renderRes.value === 'custom') {
+                return {
+                    w: parseInt(customResW.value) || 1920,
+                    h: parseInt(customResH.value) || 1080
+                };
+            } else {
+                const parts = renderRes.value.split('x');
+                return {
+                    w: parseInt(parts[0]),
+                    h: parseInt(parts[1])
+                };
+            }
+        }
+
+        function applyCaptureGuide() {
+            if (isRendering) return; // Protect active renders from UI layout shifts resizing the canvas
+
+            if (!toggleCaptureGuide.checked) {
+                captureGuideOverlay.classList.add('hidden');
+                previewScaleContainer.classList.add('hidden');
+                
+                // Return to full screen window mode
+                canvasContainer.style.width = '100vw';
+                canvasContainer.style.height = '100vh';
+                resizeCanvas(window.innerWidth, window.innerHeight);
+                return;
+            }
+
+            captureGuideOverlay.classList.remove('hidden');
+            previewScaleContainer.classList.remove('hidden');
+            previewScaleContainer.classList.add('flex');
+
+            const target = getTargetResolution();
+            const targetAspect = target.w / target.h;
+            const windowAspect = window.innerWidth / window.innerHeight;
+            
+            // Get slider scale (0.1 to 1.0)
+            const scale = parseInt(previewScaleSlider.value) / 100;
+
+            let guideW, guideH;
+            if (targetAspect > windowAspect) {
+                // Constrained by width
+                guideW = window.innerWidth * scale;
+                guideH = guideW / targetAspect;
+            } else {
+                // Constrained by height
+                guideH = window.innerHeight * scale;
+                guideW = guideH * targetAspect;
+            }
+
+            // By shrinking the container to exactly match the target aspect, 
+            // the camera is mathematically forced to render exactly what you see.
+            canvasContainer.style.width = `${guideW}px`;
+            canvasContainer.style.height = `${guideH}px`;
+            resizeCanvas(guideW, guideH);
+        }
+
+        // --- 3D MODEL EXPORT LOGIC ---
+        
+        function executePreviewPath() {
+            const startDate = parseDateInputValue(export3DStartDate.value);
+            const endDate = parseDateInputValue(export3DEndDate.value);
+            
+            if (!startDate || !endDate || isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+                alert("Please provide valid Start and End dates.");
+                return;
+            }
+
+            // Pause simulation
+            setTimeSpeed(0);
+            
+            // Setup continuous mode
+            simulatedDate = endDate;
+            continuousTrailStartDate = startDate.getTime();
+            if (isVortexMode) {
+                vortexStartDate = startDate.getTime();
+            }
+            updateOrbitsDisplay();
+            trailMode = 'continuous';
+            
+            // Update UI toggles to match the forced state
+            document.querySelector('input[name="trail-mode"][value="continuous"]').checked = true;
+            datePicker.value = formatDate(simulatedDate);
+            dateDisplay.innerText = formatDate(simulatedDate);
+
+            // Force full trail building instantly
+            updatePlanets(startDate, endDate, false);
+            if (focusedPlanet || (isVortexMode && followMovingSun)) updateCameraPosition();
+        }
+
+        function doGLTFExport(filename) {
+            const exporter = new THREE.GLTFExporter();
+            
+            // Ensure matrices are fully updated before export
+            scene.updateMatrixWorld(true);
+
+            // Create a clean scene for export to strip out unused vertex data
+            // This prevents GLTFExporter from drawing black degenerate triangles
+            // to the origin for the unused pre-allocated trail segments.
+            const exportScene = new THREE.Scene();
+            
+            function addCleanClone(obj) {
+                if (!obj || !obj.visible) return;
+                
+                const clone = obj.clone();
+                
+                // Truncate geometry explicitly based on active drawRange
+                if (obj.geometry && obj.geometry.drawRange && obj.geometry.drawRange.count !== Infinity) {
+                    const drawCount = obj.geometry.drawRange.count;
+                    if (drawCount === 0) return;
+
+                    const newGeo = new THREE.BufferGeometry();
+                    const oldIdx = obj.geometry.index.array;
+                    const newIdx = oldIdx.slice(0, drawCount);
+                    newGeo.setIndex(new THREE.BufferAttribute(newIdx, 1));
+                    
+                    // Find max vertex index to slice position/normal attributes perfectly
+                    let maxVert = 0;
+                    for(let i = 0; i < drawCount; i++) {
+                        if (newIdx[i] > maxVert) maxVert = newIdx[i];
+                    }
+                    const vertCount = maxVert + 1;
+                    
+                    if (obj.geometry.attributes.position) {
+                        const oldPos = obj.geometry.attributes.position.array;
+                        newGeo.setAttribute('position', new THREE.BufferAttribute(oldPos.slice(0, vertCount * 3), 3));
+                    }
+                    if (obj.geometry.attributes.normal) {
+                        const oldNorm = obj.geometry.attributes.normal.array;
+                        newGeo.setAttribute('normal', new THREE.BufferAttribute(oldNorm.slice(0, vertCount * 3), 3));
+                    }
+                    
+                    // Maintain materials
+                    clone.geometry = newGeo;
+                }
+                
+                exportScene.add(clone);
+            }
+
+            // Populate export scene with visible elements only
+            addCleanClone(sunMesh);
+            addCleanClone(sunStreakLine);
+            addCleanClone(sunTrailCapMesh);
+            addCleanClone(sunLight);
+            
+            scene.children.forEach(child => {
+                if (child instanceof THREE.AmbientLight) addCleanClone(child);
+            });
+
+            planetMeshes.forEach(p => {
+                addCleanClone(p.mesh);
+                addCleanClone(p.streakLine);
+                addCleanClone(p.trailCapMesh);
+            });
+            
+            orbitLines.forEach(line => addCleanClone(line));
+
+            if (gridHelper && gridHelper.visible) addCleanClone(gridHelper);
+            if (axesHelper && axesHelper.visible) addCleanClone(axesHelper);
+            if (galacticCenterArrow && galacticCenterArrow.visible) addCleanClone(galacticCenterArrow);
+            if (solarMotionArrow && solarMotionArrow.visible) addCleanClone(solarMotionArrow);
+            if (eclipticNorthArrow && eclipticNorthArrow.visible) addCleanClone(eclipticNorthArrow);
+            if (eclipticPlane && eclipticPlane.visible) addCleanClone(eclipticPlane);
+
+            // In Three.js r128, GLTFExporter.parse takes (input, onCompleted, options)
+            exporter.parse(exportScene, function (gltf) {
+                let blob;
+                if (gltf instanceof ArrayBuffer) {
+                    blob = new Blob([gltf], { type: 'application/octet-stream' });
+                } else {
+                    blob = new Blob([JSON.stringify(gltf)], { type: 'application/json' });
+                    // If it falls back to JSON for some reason, change extension
+                    filename = filename.replace('.glb', '.gltf');
+                }
+                
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = filename;
+                a.click();
+                URL.revokeObjectURL(url);
+            }, { binary: true });
+        }
+
+        function export3DPath() {
+            // First, apply the preview to guarantee the meshes match the exact dates
+            executePreviewPath();
+            // Allow a short delay for geometry updates to settle, then export
+            setTimeout(() => doGLTFExport('solar_system_path.glb'), 100);
+        }
+        
+
+        function exportCurrentScene() {
+            doGLTFExport('solar_system_current.glb');
+        }
+
+
+        // --- EXPORT & RENDER LOGIC (High-Precision Deterministic Offline Renderer) ---
+
+        function startRenderVideo() {
+            if (isRendering) return;
+            isRendering = true;
+
+            // 1. Calculate Render Time bounds
+            const startDate = parseDateInputValue(renderStartDate.value);
+            const endDate = parseDateInputValue(renderEndDate.value);
+            
+            if (!startDate || !endDate || isNaN(startDate.getTime()) || isNaN(endDate.getTime())) {
+                alert("Please provide valid Start and End dates for rendering.");
+                isRendering = false;
+                return;
+            }
+
+            const totalDays = (endDate.getTime() - startDate.getTime()) / 86400000;
+            simulatedDate = new Date(startDate.getTime());
+            dateDisplay.innerText = formatDate(simulatedDate);
+            updateOrbitsDisplay();
+            
+            if (trailMode === 'continuous') continuousTrailStartDate = simulatedDate.getTime();
+            if (isVortexMode) vortexStartDate = simulatedDate.getTime();
+
+            // Snap to starting positions safely without drawing massive leap streaks
+            updatePlanets(simulatedDate, simulatedDate, true); 
+
+            // 2. Setup Render Requirements
+            const origTimeSpeed = timeSpeed;
+            const target = getTargetResolution();
+            const fps = parseInt(document.getElementById('render-fps').value);
+            const duration = parseInt(document.getElementById('render-duration').value);
+
+            // Dimensions must be even for some codecs to succeed
+            const targetW = Math.floor(target.w / 2) * 2;
+            const targetH = Math.floor(target.h / 2) * 2;
+
+            // Save original DOM styles to prevent visual layout jumps during render
+            const origDOMWidth = renderer.domElement.style.width;
+            const origDOMHeight = renderer.domElement.style.height;
+            const origPixelRatio = renderer.getPixelRatio();
+
+            // Force pixel ratio to 1 to ensure export exactly matches target resolution
+            renderer.setPixelRatio(1);
+
+            // Size renderer to the exact high-res export target
+            renderer.setSize(targetW, targetH);
+            
+            // Force the canvas to visually stay bounded to the container size while it records
+            renderer.domElement.style.width = '100%';
+            renderer.domElement.style.height = '100%';
+
+            // Ensure camera tracking logic uses the pure render resolution aspect bounds
+            updateCameraPosition();
+
+            const canvas = renderer.domElement;
+            const format = document.getElementById('render-format').value;
+
+            // UI Updates
+            btnStartRender.classList.add('hidden');
+            renderStatus.classList.remove('hidden');
+            renderProgressBar.classList.remove('hidden');
+            renderProgressFill.style.width = '0%';
+
+            let currentFrameCount = 0;
+            const totalFramesToRecord = fps * duration;
+            const daysStepPerFrame = totalDays / totalFramesToRecord;
+
+            // --- ZIP (Image Sequence) Export Logic ---
+            if (format === 'zip') {
+                const zip = new JSZip();
+                const imgFolder = zip.folder(`solar_system_${targetW}x${targetH}_${fps}fps`);
+
+                async function renderNextZipFrame() {
+                    if (!isRendering) return;
+
+                    // Finish Rendering & Package Zip
+                    if (currentFrameCount >= totalFramesToRecord) {
+                        renderStatus.innerText = `Compressing ZIP... (This may take a moment)`;
+                        try {
+                            const blob = await zip.generateAsync({ type: "blob" });
+                            downloadBlob(blob, 'zip', targetW, targetH, fps);
+                        } catch (e) {
+                            console.error("ZIP Generation error:", e);
+                            alert("Failed to compress image sequence.");
+                        }
+                        restoreAfterRender();
+                        return;
+                    }
+
+                    let prevSimDate = new Date(simulatedDate.getTime());
+                    // Increment simulated date by precisely 1 frame's step mathematically
+                    simulatedDate = new Date(simulatedDate.getTime() + daysStepPerFrame * 86400000);
+
+                    updatePlanets(prevSimDate, simulatedDate, false);
+                    if (focusedPlanet || (isVortexMode && followMovingSun)) updateCameraPosition();
+                    
+                    dateDisplay.innerText = formatDate(simulatedDate);
+                    renderer.render(scene, camera);
+
+                    // Extract image buffer completely synchronously after the render
+                    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+                    const frameNum = String(currentFrameCount).padStart(5, '0');
+                    imgFolder.file(`frame_${frameNum}.png`, blob);
+
+                    currentFrameCount++;
+                    const progress = (currentFrameCount / totalFramesToRecord) * 100;
+                    renderProgressFill.style.width = `${progress}%`;
+                    renderStatus.innerText = `Capturing Frame ${currentFrameCount}/${totalFramesToRecord}... ${Math.round(progress)}%`;
+
+                    // Render as fast as possible offline
+                    setTimeout(renderNextZipFrame, 0); 
+                }
+
+                renderNextZipFrame();
+                return;
+            }
+
+            // --- VIDEO (WebCodecs API Preferred for extreme precision) ---
+            if (typeof VideoEncoder !== 'undefined' && typeof Mp4Muxer !== 'undefined' && typeof WebMMuxer !== 'undefined') {
+                
+                let muxer;
+                if (format === 'mp4') {
+                    muxer = new Mp4Muxer.Muxer({
+                        target: new Mp4Muxer.ArrayBufferTarget(),
+                        video: { codec: 'avc', width: targetW, height: targetH },
+                        fastStart: 'in-memory'
+                    });
+                } else {
+                    muxer = new WebMMuxer.Muxer({
+                        target: new WebMMuxer.ArrayBufferTarget(),
+                        video: { codec: 'V_VP9', width: targetW, height: targetH }
+                    });
+                }
+
+                const videoEncoder = new VideoEncoder({
+                    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+                    error: (e) => {
+                        console.error("VideoEncoder error:", e);
+                        alert("Encoding error occurred: " + e.message);
+                        restoreAfterRender();
+                    }
+                });
+
+                // High Profile AVC for MP4, VP9 for WebM. Massive 20 Mbps bitrate to crush trailing artifacts.
+                videoEncoder.configure({
+                    codec: format === 'mp4' ? 'avc1.640034' : 'vp09.00.10.08',
+                    width: targetW,
+                    height: targetH,
+                    bitrate: 20e6, // 20 Mbps high quality
+                    framerate: fps,
+                    avc: format === 'mp4' ? { format: 'avc' } : undefined
+                });
+
+                function renderNextDeterministicFrame() {
+                    if (!isRendering) return;
+
+                    // Finish Rendering & Package Video
+                    if (currentFrameCount >= totalFramesToRecord) {
+                        videoEncoder.flush().then(() => {
+                            videoEncoder.close(); // Clean up encoder hardware resources to prevent crash on subsequent renders
+                            muxer.finalize();
+                            const { buffer } = muxer.target;
+                            const blob = new Blob([buffer], { type: format === 'mp4' ? 'video/mp4' : 'video/webm' });
+                            downloadBlob(blob, format, targetW, targetH, fps);
+                            restoreAfterRender();
+                        });
+                        return;
+                    }
+
+                    let prevSimDate = new Date(simulatedDate.getTime());
+                    // Increment simulated date by precisely 1 frame's step mathematically
+                    simulatedDate = new Date(simulatedDate.getTime() + daysStepPerFrame * 86400000);
+
+                    updatePlanets(prevSimDate, simulatedDate, false);
+                    if (focusedPlanet || (isVortexMode && followMovingSun)) updateCameraPosition();
+                    
+                    dateDisplay.innerText = formatDate(simulatedDate);
+                    renderer.render(scene, camera);
+
+                    // Package frame with exact, mathematically un-lagged timestamp
+                    const timestampMicroseconds = (currentFrameCount / fps) * 1e6;
+                    const videoFrame = new VideoFrame(canvas, { timestamp: timestampMicroseconds });
+                    
+                    // Force an I-frame twice per second to prevent ghosting/macroblock smearing on the black background
+                    const isKeyFrame = (currentFrameCount % Math.floor(fps / 2) === 0);
+                    videoEncoder.encode(videoFrame, { keyFrame: isKeyFrame });
+                    
+                    videoFrame.close();
+
+                    currentFrameCount++;
+                    const progress = (currentFrameCount / totalFramesToRecord) * 100;
+                    renderProgressFill.style.width = `${progress}%`;
+                    renderStatus.innerText = `Rendering offline... ${Math.round(progress)}%`;
+
+                    // Render as fast as possible offline
+                    setTimeout(renderNextDeterministicFrame, 0); 
+                }
+
+                renderNextDeterministicFrame();
+
+            } else {
+                // Fallback: Real-Time MediaRecorder for Browsers without WebCodecs support
+                console.warn("WebCodecs not fully supported, falling back to real-time MediaRecorder.");
+                
+                timeSpeed = totalDays / duration; // Temporarily force real-time animate loop speed to match target
+                
+                const stream = canvas.captureStream(fps);
+                let options;
+                if (format === 'mp4' && MediaRecorder.isTypeSupported('video/mp4')) {
+                    options = { mimeType: 'video/mp4' };
+                } else {
+                    options = { mimeType: 'video/webm; codecs=vp9' };
+                    if (!MediaRecorder.isTypeSupported(options.mimeType)) options = { mimeType: 'video/webm' };
+                }
+
+                const mediaRecorder = new MediaRecorder(stream, options);
+                const recordedChunks = [];
+                mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) recordedChunks.push(e.data); };
+
+                mediaRecorder.onstop = () => {
+                    const ext = options.mimeType.includes('mp4') ? 'mp4' : 'webm';
+                    const blob = new Blob(recordedChunks, { type: options.mimeType });
+                    downloadBlob(blob, ext, targetW, targetH, fps);
+                    restoreAfterRender();
+                };
+
+                mediaRecorder.start();
+
+                const startTime = performance.now();
+                const renderInterval = setInterval(() => {
+                    const elapsed = (performance.now() - startTime) / 1000;
+                    const progress = Math.min((elapsed / duration) * 100, 100);
+                    renderProgressFill.style.width = `${progress}%`;
+                    renderStatus.innerText = `Recording Real-Time... ${Math.round(progress)}%`;
+
+                    if (elapsed >= duration) {
+                        clearInterval(renderInterval);
+                        mediaRecorder.stop();
+                    }
+                }, 100);
+
+                // Run normal real-time animate loop for the fallback
+                lastFrameTime = performance.now();
+                animate();
+            }
+
+            function downloadBlob(blob, ext, width, height, fps) {
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `solar_system_${width}x${height}_${fps}fps.${ext}`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+
+            function restoreAfterRender() {
+                isRendering = false;
+                timeSpeed = origTimeSpeed;
+                renderer.setPixelRatio(origPixelRatio);
+                renderer.domElement.style.width = origDOMWidth;
+                renderer.domElement.style.height = origDOMHeight;
+                applyCaptureGuide(); 
+                
+                lastFrameTime = performance.now();
+                animate();
+
+                btnStartRender.classList.remove('hidden');
+                renderStatus.classList.add('hidden');
+                renderProgressBar.classList.add('hidden');
+            }
+        }
+
+        // --- UI LOGIC ---
+
+        function setupUIListeners() {
+            // Panel toggling
+            btnOpenSettings.addEventListener('click', () => {
+                settingsPanel.classList.remove('hidden');
+                btnOpenSettings.classList.add('hidden');
+            });
+
+            btnCloseSettings.addEventListener('click', () => {
+                settingsPanel.classList.add('hidden');
+                btnOpenSettings.classList.remove('hidden');
+            });
+
+            btnToggleInfo.addEventListener('click', () => {
+                infoContent.classList.toggle('hidden');
+                infoChevron.classList.toggle('rotate-180');
+            });
+            
+            btnResetFocus.addEventListener('click', clearFocus);
+
+            // Time slider
+            timeSpeedSlider.addEventListener('input', (e) => {
+                setTimeSpeed(parseFloat(e.target.value));
+            });
+
+            // Speed preset buttons
+            btnPause.addEventListener('click', () => setTimeSpeed(0));
+            btnRealtime.addEventListener('click', () => setTimeSpeed(1 / 86400)); // 1 day / 86400 seconds
+            btnNormal.addEventListener('click', () => setTimeSpeed(1));
+
+            // Date Controls
+            btnPresent.addEventListener('click', () => {
+                simulatedDate = new Date();
+                datePicker.value = formatDate(simulatedDate);
+                if (trailMode === 'continuous') continuousTrailStartDate = simulatedDate.getTime();
+                if (isVortexMode) vortexStartDate = simulatedDate.getTime();
+                updateOrbitsDisplay();
+                skipStreakNextFrame = true;
+            });
+
+            btnGoDate.addEventListener('click', () => {
+                if(datePicker.value) {
+                    const parsedDate = parseDateInputValue(datePicker.value);
+                    if (!parsedDate) return;
+                    simulatedDate = parsedDate;
+                    if (trailMode === 'continuous') continuousTrailStartDate = simulatedDate.getTime();
+                    if (isVortexMode) vortexStartDate = simulatedDate.getTime();
+                    updateOrbitsDisplay();
+                    skipStreakNextFrame = true;
+                }
+            });
+
+            // Init date picker value
+            datePicker.value = formatDate(simulatedDate);
+
+            // Init render start and end dates
+            renderStartDate.value = formatDate(simulatedDate);
+            export3DStartDate.value = formatDate(simulatedDate);
+            
+            const nextYear = addUtcYears(simulatedDate, 1);
+            
+            renderEndDate.value = formatDate(nextYear);
+            export3DEndDate.value = formatDate(nextYear);
+
+            // Motion & Trail Toggles
+            motionModeRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    isVortexMode = (e.target.value === 'vortex');
+                    if (isVortexMode) {
+                        vortexStartDate = simulatedDate.getTime();
+                        vortexSettingsContainer.classList.remove('hidden');
+                    } else {
+                        // Reset sun position strictly to 0
+                        sunMesh.position.set(0, 0, 0);
+                        vortexSettingsContainer.classList.add('hidden');
+                    }
+                    updateReferenceFrameAnchors();
+                    updateReferenceGuidesPosition();
+                    skipStreakNextFrame = true;
+                });
+            });
+            
+            vortexPresetRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    const val = e.target.value;
+                    if (val === '60') {
+                        // Galactic orbital tangent: galactic l=90°, b=0° converted to J2000 ecliptic lon/lat.
+                        vortexDirection.copy(eclipticLonLatToSceneVector(347.34, 59.57));
+                        vortexSpeedInput.value = 48.5;
+                        vortexSpeedAUPerYear = 48.5;
+                    } else if (val === '53') {
+                        // Local Solar Apex: approximate J2000 ecliptic lon/lat toward Hercules/Vega.
+                        vortexDirection.copy(eclipticLonLatToSceneVector(271, 53));
+                        vortexSpeedInput.value = 4.2;
+                        vortexSpeedAUPerYear = 4.2;
+                    } else {
+                        // Vertical diagram
+                        vortexDirection.copy(eclipticLonLatToSceneVector(0, 90));
+                        vortexSpeedInput.value = 4.2;
+                        vortexSpeedAUPerYear = 4.2;
+                    }
+                    updateReferenceGuidesPosition();
+                    skipStreakNextFrame = true;
+                });
+            });
+
+            vortexSpeedInput.addEventListener('input', (e) => {
+                vortexSpeedAUPerYear = parseFloat(e.target.value) || 0;
+                updateReferenceGuidesPosition();
+                skipStreakNextFrame = true;
+            });
+
+            trailModeRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    trailMode = e.target.value;
+                    if (trailMode === 'continuous') {
+                        continuousTrailStartDate = simulatedDate.getTime();
+                    } else if (trailMode === 'none') {
+                        planetMeshes.forEach(p => {
+                            p.streakLine.visible = false;
+                            p.trailCapMesh.visible = false;
+                        });
+                        if (sunStreakLine) sunStreakLine.visible = false;
+                        if (sunTrailCapMesh) sunTrailCapMesh.visible = false;
+                    }
+                    skipStreakNextFrame = true;
+                });
+            });
+
+            // Size Mode Toggles
+            sizeModeRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    sizeMode = e.target.value;
+                    updatePlanetSizes();
+                });
+            });
+
+            // Lighting Mode Toggles
+            lightingModeRadios.forEach(radio => {
+                radio.addEventListener('change', updateLightingMode);
+            });
+
+            // Camera Mode Toggles
+            cameraModeRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    isOrthographic = (e.target.value === 'orthographic');
+                    camera = isOrthographic ? orthoCamera : perspCamera;
+                    updateCameraPosition();
+                });
+            });
+
+            referenceFrameRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    followMovingSun = (e.target.value === 'sun');
+                    updateReferenceFrameAnchors();
+                    updateCameraPosition();
+                });
+            });
+
+            // Camera Angle Buttons
+            btnCamTop.addEventListener('click', () => {
+                cameraPhi = 0.01; // Avoid exact zero to prevent lookAt gimbal lock
+                cameraTheta = 0;
+                updateCameraPosition();
+            });
+
+            btnCamX.addEventListener('click', () => {
+                cameraPhi = Math.PI / 2;
+                cameraTheta = Math.PI / 2;
+                updateCameraPosition();
+            });
+
+            btnCamZ.addEventListener('click', () => {
+                cameraPhi = Math.PI / 2;
+                cameraTheta = 0;
+                updateCameraPosition();
+            });
+
+            btnCamGC.addEventListener('click', () => {
+                cameraPhi = Math.acos(-gcDir.y);
+                cameraTheta = Math.atan2(-gcDir.x, -gcDir.z);
+                cameraPhi = Math.max(0.01, Math.min(Math.PI - 0.01, cameraPhi));
+                updateCameraPosition();
+            });
+
+            toggleGridAxes.addEventListener('change', (e) => {
+                gridHelper.visible = e.target.checked;
+                axesHelper.visible = e.target.checked;
+            });
+
+            toggleMotionVectors.addEventListener('change', (e) => {
+                setMotionVectorVisibility(e.target.checked);
+            });
+
+            toggleGalacticCenter.addEventListener('change', (e) => {
+                setGalacticGuideVisibility(e.target.checked);
+            });
+
+            bgModeRadios.forEach(radio => {
+                radio.addEventListener('change', updateBackground);
+            });
+            bgColorPicker.addEventListener('input', () => {
+                document.querySelector('input[name="bg-mode"][value="color"]').checked = true;
+                updateBackground();
+            });
+
+            // Render UI Logic
+            renderRes.addEventListener('change', (e) => {
+                if (e.target.value === 'custom') {
+                    customResInputs.classList.remove('hidden');
+                    customResInputs.classList.add('flex');
+                } else {
+                    customResInputs.classList.add('hidden');
+                    customResInputs.classList.remove('flex');
+                }
+                applyCaptureGuide();
+            });
+
+            customResW.addEventListener('input', applyCaptureGuide);
+            customResH.addEventListener('input', applyCaptureGuide);
+            toggleCaptureGuide.addEventListener('change', applyCaptureGuide);
+            previewScaleSlider.addEventListener('input', applyCaptureGuide);
+
+            // Export Buttons
+            btnStartRender.addEventListener('click', startRenderVideo);
+            btnPreview3D.addEventListener('click', executePreviewPath);
+            btnExport3D.addEventListener('click', export3DPath);
+            btnExportCurrent.addEventListener('click', exportCurrentScene);
+
+            // Orbit Spacing Toggles
+            spacingModeRadios.forEach(radio => {
+                radio.addEventListener('change', (e) => {
+                    isUniformOrbits = (e.target.value === 'uniform');
+                    updateOrbitsDisplay();
+                });
+            });
+
+            // Visibility Toggles
+            toggleOrbits.addEventListener('change', (e) => {
+                showOrbits = e.target.checked;
+                updateOrbitsDisplay();
+            });
+        }
+
+        function setTimeSpeed(value) {
+            timeSpeed = value;
+            
+            if (value === 1 / 86400) {
+                timeSpeedSlider.value = 0;
+                speedLabel.innerText = "Real-time";
+                speedLabel.className = "text-green-400 font-bold";
+            } else {
+                timeSpeedSlider.value = value;
+                if (value === 0) {
+                    speedLabel.innerText = "Paused";
+                    speedLabel.className = "text-gray-400 font-bold";
+                } else if (value > 0) {
+                    speedLabel.innerText = `${value} days/s`;
+                    speedLabel.className = "text-blue-400 font-bold";
+                } else {
+                    speedLabel.innerText = `${value} days/s`;
+                    speedLabel.className = "text-red-400 font-bold";
+                }
+            }
+        }
+    </script>
+</body>
+</html>
